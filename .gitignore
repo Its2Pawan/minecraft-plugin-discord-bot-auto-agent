@@ -1,0 +1,80 @@
+# Its2Pawan AI Builder — git ignores
+
+# Environment / secrets (keep .env.example, never commit the real .env)
+.env
+.env.*
+!.env.example
+
+# Runtime storage: database, sandboxes, project files, logs, checkpoints
+storage/*
+!storage/.gitkeep
+!storage/projects/
+storage/projects/*
+!storage/projects/.gitkeep
+*.sqlite
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
+
+# Logs and caches
+*.log
+.phpunit.result.cache
+.cache/
+
+# Dependencies (the app itself needs no Composer, this is just in case)
+vendor/
+composer.lock
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*~
+
+# Build artifacts / binaries — never commit these to the repository;
+# publish them via Releases or the relevant package registry instead.
+*.apk
+*.aab
+*.apks
+*.xapk
+*.dex
+*.odex
+*.vdex
+*.exe
+*.dll
+*.scr
+*.com
+*.msi
+*.msp
+*.sys
+*.cpl
+*.ocx
+*.bat
+*.cmd
+*.ps1
+*.vbs
+*.vbe
+*.wsf
+*.wsh
+*.hta
+*.jse
+*.so
+*.bin
+*.elf
+*.deb
+*.rpm
+*.AppImage
+*.iso
+*.img
+*.dmg
+*.vmdk
+*.vdi
+*.pem
+*.key
+*.p12
+*.pfx
+*.ppk
+*.jks
+*.keystore

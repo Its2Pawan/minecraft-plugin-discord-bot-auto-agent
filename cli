@@ -1,0 +1,378 @@
+#!/usr/bin/env php
+<?php
+/**
+ * Its2Pawan AI Builder — command line tool.
+ *
+ *   php cli help
+ *   php cli migrate
+ *   php cli seed
+ *   php cli routes
+ *   php cli admin:create <email> [password] [--username=name]
+ *   php cli cache:clear
+ *   php cli serve [port] [--host=127.0.0.1]
+ *
+ * Bootstrap note: src/bootstrap.php is CLI-safe — it skips the web session
+ * when PHP_SAPI is "cli", loads .env + helpers + controllers, and runs
+ * migrate_db() (schema + plan seed) automatically. So `migrate`/`seed`
+ * below mostly verify and report; they stay useful as explicit, scriptable
+ * steps for install.sh / update.sh / Docker entrypoints. `help` and
+ * `serve` intentionally do NOT bootstrap, so they still work when the
+ * database or .env is broken.
+ */
+
+declare(strict_types=1);
+
+if (PHP_SAPI !== 'cli') {
+    http_response_code(403);
+    exit("This tool runs from the command line only.\n");
+}
+
+$basePath = __DIR__;
+$args = array_slice($argv, 1);
+$command = strtolower(trim((string) ($args[0] ?? 'help')));
+$params = array_slice($args, 1);
+
+/* ------------------------------------------------------------------ helpers */
+
+function cli_out(string $line = ''): void
+{
+    fwrite(STDOUT, $line . PHP_EOL);
+}
+
+function cli_err(string $line): void
+{
+    fwrite(STDERR, 'Error: ' . $line . PHP_EOL);
+}
+
+/** Split params into positionals and --key=value / --flag options. */
+function cli_parse(array $params): array
+{
+    $positional = [];
+    $options = [];
+    foreach ($params as $param) {
+        if (str_starts_with($param, '--')) {
+            $pair = explode('=', substr($param, 2), 2);
+            $options[$pair[0]] = $pair[1] ?? true;
+        } else {
+            $positional[] = $param;
+        }
+    }
+    return [$positional, $options];
+}
+
+function cli_help(): int
+{
+    cli_out('Its2Pawan AI Builder — CLI');
+    cli_out('');
+    cli_out('Usage: php cli <command> [arguments]');
+    cli_out('');
+    cli_out('Commands:');
+    cli_out('  migrate                          Create/upgrade the SQLite schema (idempotent)');
+    cli_out('  seed                             Seed default plans (free/pro/studio) if empty');
+    cli_out('  routes                           List every route: method, path, handler');
+    cli_out('  admin:create <email> [password]  Create or promote an admin account');
+    cli_out('                                   [--username=name]; prompts when omitted');
+    cli_out('  cache:clear                      Clear storage/cache (DB/projects untouched)');
+    cli_out('  serve [port] [--host=127.0.0.1]  Dev server on public/ (default port 8000)');
+    cli_out('  help                             Show this help');
+    cli_out('');
+    cli_out('Examples:');
+    cli_out('  php cli admin:create you@example.com');
+    cli_out('  php cli serve 8080');
+    return 0;
+}
+
+/** Load the app (session-free under CLI; see header note). */
+function cli_bootstrap(string $basePath): void
+{
+    require $basePath . '/src/bootstrap.php';
+}
+
+/* ----------------------------------------------------------------- commands */
+
+function cli_migrate(string $basePath): int
+{
+    cli_bootstrap($basePath); // bootstrap already ran migrate_db() once
+    migrate_db();             // explicit + idempotent, safe to repeat
+
+    $tables = db()->query(
+        "SELECT name FROM sqlite_master WHERE type = 'table'
+          AND name NOT LIKE 'sqlite_%' ORDER BY name"
+    )->fetchAll(PDO::FETCH_COLUMN);
+
+    cli_out('Migration complete. Tables (' . count($tables) . '): ' . implode(', ', $tables));
+    cli_out('Database: ' . (trim((string) env('DB_PATH', '')) !== ''
+        ? (string) env('DB_PATH')
+        : STORAGE_PATH . '/app.sqlite'));
+    return 0;
+}
+
+function cli_seed(string $basePath): int
+{
+    cli_bootstrap($basePath);
+    db_seed_plans(db());
+
+    $plans = db()->query('SELECT slug, name, price, credits FROM plans ORDER BY sort, id')
+        ->fetchAll();
+    cli_out('Seed complete. Plans (' . count($plans) . '):');
+    foreach ($plans as $plan) {
+        cli_out(sprintf('  %-8s %-10s price=%s credits=%s',
+            $plan['slug'], $plan['name'], $plan['price'], $plan['credits']));
+    }
+    return 0;
+}
+
+/** Turn a route regex like #^/projects/(\d+)$# into /projects/{id}. */
+function cli_pretty_path(string $pattern): string
+{
+    $path = $pattern;
+    $path = preg_replace('/^#(.*)#$/', '$1', $path) ?? $path;
+    $path = preg_replace('/^\^/', '', $path) ?? $path;
+    $path = preg_replace('/\$$/', '', $path) ?? $path;
+    $path = str_replace(['\\.', '\\/'], ['.', '/'], $path);
+    // Capture groups -> readable placeholders.
+    $path = preg_replace('/\(\\\\d\+\)/', '{id}', $path) ?? $path;
+    $path = preg_replace('/\([^)]*\)/', '{param}', $path) ?? $path;
+    return $path === '' ? '/' : $path;
+}
+
+function cli_routes(string $basePath): int
+{
+    cli_bootstrap($basePath);
+    require_once $basePath . '/src/app.php';
+
+    if (!function_exists('app_routes')) {
+        cli_err('app_routes() not found in src/app.php.');
+        return 1;
+    }
+
+    $routes = app_routes();
+    cli_out(sprintf('%-10s %-38s %s', 'METHOD', 'PATH', 'HANDLER'));
+    cli_out(str_repeat('-', 78));
+    $hasInstall = false;
+    foreach ($routes as $route) {
+        [$methods, $pattern, $handlers] = $route;
+        $path = cli_pretty_path((string) $pattern);
+        if ($path === '/install') {
+            $hasInstall = true;
+        }
+        cli_out(sprintf('%-10s %-38s %s',
+            implode('|', (array) $methods),
+            $path,
+            implode(' / ', (array) $handlers) . '()'));
+    }
+    cli_out(str_repeat('-', 78));
+    cli_out(count($routes) . ' routes.');
+    if (!$hasInstall && function_exists('install_page')) {
+        cli_out('Note: /install handler exists (src/controllers_install.php) but is');
+        cli_out('not wired in src/app.php yet. Add to app_routes():');
+        cli_out("  [['GET', 'POST'], '#^/install\$#', 'install_handle'],");
+    }
+    return 0;
+}
+
+/** Read a line from the terminal; hides input for passwords on a TTY. */
+function cli_prompt(string $label, bool $hidden = false): string
+{
+    fwrite(STDOUT, $label);
+    $isTty = function_exists('stream_isatty') && stream_isatty(STDIN);
+    if ($hidden && $isTty && stripos(PHP_OS, 'WIN') !== 0) {
+        shell_exec('stty -echo');
+        $value = fgets(STDIN);
+        shell_exec('stty echo');
+        fwrite(STDOUT, PHP_EOL);
+    } else {
+        $value = fgets(STDIN);
+    }
+    return trim((string) $value);
+}
+
+/** Derive a free username from an email local part (auth rules: 3-30 chars). */
+function cli_username_for(string $email): string
+{
+    $local = strtolower((string) strstr($email, '@', true));
+    $base = preg_replace('/[^a-z0-9_.\-]/', '_', $local) ?? 'admin';
+    $base = trim($base, '._-');
+    if (strlen($base) < 3) {
+        $base = str_pad($base === '' ? 'admin' : $base, 3, '_');
+    }
+    $base = substr($base, 0, 24);
+
+    $candidate = $base;
+    $suffix = 1;
+    $stmt = db()->prepare('SELECT COUNT(*) FROM users WHERE username = ?');
+    while (true) {
+        $stmt->execute([$candidate]);
+        if ((int) $stmt->fetchColumn() === 0) {
+            return $candidate;
+        }
+        $suffix++;
+        $candidate = $base . $suffix;
+    }
+}
+
+function cli_admin_create(string $basePath, array $params): int
+{
+    [$positional, $options] = cli_parse($params);
+    $email = strtolower(trim((string) ($positional[0] ?? '')));
+    $password = (string) ($positional[1] ?? '');
+
+    if ($email === '') {
+        $email = strtolower(cli_prompt('Admin email: '));
+    }
+    if (filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
+        cli_err("Invalid email address: {$email}");
+        return 1;
+    }
+    if ($password === '') {
+        $password = cli_prompt('Admin password (min 8 chars): ', true);
+        $confirm = cli_prompt('Confirm password: ', true);
+        if (!hash_equals($password, $confirm)) {
+            cli_err('Passwords do not match.');
+            return 1;
+        }
+    }
+    if (strlen($password) < 8) {
+        cli_err('Password must be at least 8 characters.');
+        return 1;
+    }
+
+    cli_bootstrap($basePath);
+    $pdo = db();
+
+    $stmt = $pdo->prepare('SELECT id, username, role FROM users WHERE email = ? LIMIT 1');
+    $stmt->execute([$email]);
+    $existing = $stmt->fetch();
+
+    if ($existing) {
+        // Idempotent: promote to admin and reset the password to the given one.
+        $upd = $pdo->prepare(
+            "UPDATE users SET role = 'admin', password_hash = ? WHERE id = ?"
+        );
+        $upd->execute([password_hash($password, PASSWORD_DEFAULT), (int) $existing['id']]);
+        cli_out("Existing account promoted to admin and password updated: "
+            . "{$email} (username: {$existing['username']}, id: {$existing['id']})");
+        return 0;
+    }
+
+    $username = trim((string) ($options['username'] ?? ''));
+    if ($username !== '' && !preg_match('/^[A-Za-z0-9_.\-]{3,30}$/', $username)) {
+        cli_err('Username must be 3-30 characters: letters, digits, _ . -');
+        return 1;
+    }
+    if ($username === '') {
+        $username = cli_username_for($email);
+    } else {
+        $check = $pdo->prepare('SELECT COUNT(*) FROM users WHERE username = ?');
+        $check->execute([$username]);
+        if ((int) $check->fetchColumn() > 0) {
+            cli_err("Username '{$username}' is already taken.");
+            return 1;
+        }
+    }
+
+    $credits = max(0, (int) env('SIGNUP_CREDITS', 100));
+    $insert = $pdo->prepare(
+        "INSERT INTO users (email, username, password_hash, role, credits, created_at)
+         VALUES (?, ?, ?, 'admin', ?, ?)"
+    );
+    $insert->execute([
+        $email,
+        $username,
+        password_hash($password, PASSWORD_DEFAULT),
+        $credits,
+        now(),
+    ]);
+
+    cli_out("Admin created: {$email} (username: {$username}, id: "
+        . $pdo->lastInsertId() . ", credits: {$credits})");
+    cli_out('Login at /login, admin panel at /admin.');
+    return 0;
+}
+
+function cli_cache_clear(string $basePath): int
+{
+    // No bootstrap needed: clearing files must work even if the DB is broken.
+    $cacheDir = $basePath . '/storage/cache';
+    $removed = 0;
+
+    if (is_dir($cacheDir)) {
+        $items = new RecursiveIteratorIterator(
+            new RecursiveDirectoryIterator($cacheDir, FilesystemIterator::SKIP_DOTS),
+            RecursiveIteratorIterator::CHILD_FIRST
+        );
+        foreach ($items as $item) {
+            /** @var SplFileInfo $item */
+            if ($item->isDir()) {
+                @rmdir($item->getPathname());
+            } elseif (@unlink($item->getPathname())) {
+                $removed++;
+            }
+        }
+    } else {
+        @mkdir($cacheDir, 0775, true);
+    }
+
+    if (function_exists('opcache_reset')) {
+        @opcache_reset();
+    }
+
+    cli_out("Cache cleared: {$removed} file(s) removed from storage/cache.");
+    cli_out('Database, projects and sandboxes were not touched.');
+    return 0;
+}
+
+function cli_serve(string $basePath, array $params): int
+{
+    [$positional, $options] = cli_parse($params);
+    $port = (int) ($positional[0] ?? 8000);
+    $host = trim((string) ($options['host'] ?? '127.0.0.1'));
+
+    if ($port < 1 || $port > 65535) {
+        cli_err("Invalid port: {$port}");
+        return 1;
+    }
+    if (!preg_match('/^[A-Za-z0-9.\-]+$/', $host)) {
+        cli_err("Invalid host: {$host}");
+        return 1;
+    }
+
+    $public = $basePath . '/public';
+    cli_out("Its2Pawan AI Builder dev server: http://{$host}:{$port}");
+    cli_out('Document root: public/  (Ctrl+C to stop)');
+
+    // public/index.php as router: returns false for static files so the
+    // built-in server streams public/assets/* itself.
+    $cmd = [PHP_BINARY, '-S', "{$host}:{$port}", '-t', $public, $public . '/index.php'];
+    $process = proc_open($cmd, [STDIN, STDOUT, STDERR], $pipes, $basePath);
+    if (!is_resource($process)) {
+        cli_err('Could not start the PHP built-in server.');
+        return 1;
+    }
+    return proc_close($process);
+}
+
+/* ------------------------------------------------------------------ dispatch */
+
+try {
+    $exit = match ($command) {
+        'help', '--help', '-h', '' => cli_help(),
+        'migrate'       => cli_migrate($basePath),
+        'seed'          => cli_seed($basePath),
+        'routes'        => cli_routes($basePath),
+        'admin:create'  => cli_admin_create($basePath, $params),
+        'cache:clear'   => cli_cache_clear($basePath),
+        'serve'         => cli_serve($basePath, $params),
+        default         => (function () use ($command): int {
+            cli_err("Unknown command: {$command}");
+            cli_out('');
+            cli_help();
+            return 2;
+        })(),
+    };
+} catch (Throwable $ex) {
+    cli_err($ex->getMessage());
+    $exit = 1;
+}
+
+exit($exit);

@@ -1,0 +1,26 @@
+# Its2Pawan AI Builder — root: route everything to public/, protect private files
+Options -Indexes -MultiViews
+RewriteEngine On
+
+# Deny direct access to private paths (before any rewrite)
+RewriteRule ^(storage|app|config|vendor|database|migrations)(/|$) - [F,L]
+RewriteRule ^\.env - [F,L]
+RewriteRule (^|/)\.(env|git|htaccess|htpasswd) - [F,L]
+
+<FilesMatch "(^\.env|\.env$|\.sql$|\.log$|composer\.(json|lock)$|phpunit\.xml.*)">
+  Require all denied
+</FilesMatch>
+
+# Already pointing at public/ -> don't loop
+RewriteCond %{REQUEST_URI} ^/public(/|$) [NC]
+RewriteRule ^ - [L]
+
+# Rewrite all requests into public/ (front controller lives there)
+RewriteRule ^(.*)$ public/$1 [L,QSA]
+
+# Extra hardening if storage/ is ever web-accessible
+<IfModule mod_headers.c>
+  Header set X-Content-Type-Options "nosniff"
+  Header set X-Frame-Options "SAMEORIGIN"
+  Header set Referrer-Policy "strict-origin-when-cross-origin"
+</IfModule>

@@ -1,0 +1,55 @@
+# Its2Pawan AI Builder — Docker Compose
+#
+#   docker compose up -d --build
+#   open http://localhost:8080
+#
+# First admin: register with the ADMIN_EMAIL below (that account becomes
+# admin automatically), or create one from the shell:
+#   docker compose exec app php cli admin:create you@example.com
+#
+# Put real values in a .env file next to this compose file, e.g.:
+#   APP_PORT=8080
+#   APP_URL=https://builder.example.com
+#   APP_KEY=<openssl rand -hex 32>
+#   ADMIN_EMAIL=you@example.com
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: its2pawan-ai-builder:latest
+    container_name: its2pawan-ai-builder
+    restart: unless-stopped
+    ports:
+      - "${APP_PORT:-8080}:80"
+    environment:
+      APP_NAME: "${APP_NAME:-Its2Pawan AI Builder}"
+      APP_ENV: "${APP_ENV:-production}"
+      APP_DEBUG: "${APP_DEBUG:-false}"
+      APP_URL: "${APP_URL:-http://localhost:8080}"
+      # Generate once and keep stable: openssl rand -hex 32
+      APP_KEY: "${APP_KEY:-change-me-generate-a-real-key}"
+      ADMIN_EMAIL: "${ADMIN_EMAIL:-admin@example.com}"
+      SIGNUP_CREDITS: "${SIGNUP_CREDITS:-100}"
+      DB_DRIVER: sqlite
+      SANDBOX_QUOTA_MB: "${SANDBOX_QUOTA_MB:-50}"
+      CURRENCY: "${CURRENCY:-INR}"
+      # Set true when APP_URL is https:// (behind a TLS reverse proxy).
+      SESSION_SECURE: "${SESSION_SECURE:-false}"
+      # Optional gateway / AI keys can be added here the same way, e.g.
+      # RAZORPAY_KEY_ID: "${RAZORPAY_KEY_ID:-}"
+      # STRIPE_SECRET_KEY: "${STRIPE_SECRET_KEY:-}"
+    volumes:
+      # SQLite database, sandboxes, logs, cache, backups, installed.lock
+      - app-storage:/var/www/html/storage
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1/"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+
+volumes:
+  app-storage:
+    name: its2pawan-ai-builder-storage
