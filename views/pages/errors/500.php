@@ -1,0 +1,1 @@
+<section class="section"><div class="container"><p class="eyebrow">500</p><h1>Something went wrong</h1><p class="muted">Black page, clear message — try again in a moment.</p><?php if (!empty($message)): ?><pre class="log"><?= e($message) ?></pre><?php endif; ?><p><a class="btn" href="/">Back to home</a></p></div></section>
