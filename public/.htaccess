@@ -1,0 +1,31 @@
+# Its2Pawan AI Builder — public front controller
+Options -Indexes -MultiViews
+RewriteEngine On
+
+# Force HTTPS (uncomment on production with SSL)
+# RewriteCond %{HTTPS} off
+# RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+
+# Serve existing files/directories directly (assets, uploads)
+RewriteCond %{REQUEST_FILENAME} -f [OR]
+RewriteCond %{REQUEST_FILENAME} -d
+RewriteRule ^ - [L]
+
+# Everything else -> front controller
+RewriteRule ^ index.php [QSA,L]
+
+# Security headers
+<IfModule mod_headers.c>
+  Header set X-Content-Type-Options "nosniff"
+  Header set X-Frame-Options "SAMEORIGIN"
+  Header set Referrer-Policy "strict-origin-when-cross-origin"
+  Header set Permissions-Policy "camera=(), microphone=(), geolocation=()"
+  # Header set Strict-Transport-Security "max-age=31536000; includeSubDomains"
+</IfModule>
+
+# Deny sensitive files even if copied into public/
+<FilesMatch "(^\.env|\.env$|\.sql$|\.log$|\.bak$|composer\.(json|lock)$)">
+  Require all denied
+</FilesMatch>
+
+php_flag display_errors Off
