@@ -220,3 +220,51 @@ CREATE TABLE IF NOT EXISTS traffic_logs (id INTEGER PRIMARY KEY AUTOINCREMENT, p
 CREATE INDEX IF NOT EXISTS idx_traffic_created ON traffic_logs(created_at);
 CREATE INDEX IF NOT EXISTS idx_traffic_path_created ON traffic_logs(path, created_at);
 CREATE INDEX IF NOT EXISTS idx_traffic_visitor ON traffic_logs(visitor_hash, created_at);
+
+-- ------------------------------------------------------------ custom AI docs
+-- User/admin reference docs for AI generation (src/ai_docs.php).
+-- scope: user (owner only) | project (one owned project) | global (admin).
+-- source_type: upload | paste | url | admin. Extracted plain text lives in
+-- storage/docs/{user_id}/{id}.txt (global: storage/docs/global/{id}.txt);
+-- stored_path holds that relative path. ai_doc_chunks holds the chunked
+-- text used for retrieval. The optional FTS5 index (ai_doc_chunks_fts) is
+-- created from PHP in ai_docs_ensure_schema() inside try/catch, NOT here,
+-- so SQLite builds without FTS5 can still run this schema (retrieval then
+-- falls back to LIKE + PHP scoring).
+CREATE TABLE IF NOT EXISTS ai_docs (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id       INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    project_id    INTEGER NULL REFERENCES projects (id) ON DELETE CASCADE,
+    title         TEXT    NOT NULL DEFAULT '',
+    tags          TEXT    NOT NULL DEFAULT '',
+    scope         TEXT    NOT NULL DEFAULT 'user'
+                          CHECK (scope IN ('user', 'project', 'global')),
+    source_type   TEXT    NOT NULL DEFAULT 'paste'
+                          CHECK (source_type IN ('upload', 'paste', 'url', 'admin')),
+    original_name TEXT    NOT NULL DEFAULT '',
+    stored_path   TEXT    NOT NULL DEFAULT '',
+    mime          TEXT    NOT NULL DEFAULT '',
+    size_bytes    INTEGER NOT NULL DEFAULT 0,
+    char_count    INTEGER NOT NULL DEFAULT 0,
+    enabled       INTEGER NOT NULL DEFAULT 1,
+    created_at    TEXT    NOT NULL DEFAULT (datetime('now')),
+    updated_at    TEXT    NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_ai_docs_user_enabled_created
+    ON ai_docs (user_id, enabled, created_at);
+CREATE INDEX IF NOT EXISTS idx_ai_docs_project_enabled
+    ON ai_docs (project_id, enabled);
+CREATE INDEX IF NOT EXISTS idx_ai_docs_scope_enabled
+    ON ai_docs (scope, enabled);
+
+CREATE TABLE IF NOT EXISTS ai_doc_chunks (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    doc_id      INTEGER NOT NULL REFERENCES ai_docs (id) ON DELETE CASCADE,
+    chunk_index INTEGER NOT NULL DEFAULT 0,
+    content     TEXT    NOT NULL DEFAULT '',
+    char_count  INTEGER NOT NULL DEFAULT 0,
+    created_at  TEXT    NOT NULL DEFAULT (datetime('now')),
+    UNIQUE (doc_id, chunk_index)
+);
+CREATE INDEX IF NOT EXISTS idx_ai_doc_chunks_doc_index
+    ON ai_doc_chunks (doc_id, chunk_index);
