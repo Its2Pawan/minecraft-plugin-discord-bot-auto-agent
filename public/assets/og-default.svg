@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-label="Its2Pawan AI Builder — Describe It. Build It. Ship It.">
+  <rect width="1200" height="630" fill="#000000"/>
+  <rect x="0" y="0" width="1200" height="8" fill="#ffffff"/>
+  <rect x="79" y="79" width="1042" height="472" fill="none" stroke="#262626" stroke-width="2"/>
+  <text x="80" y="140" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="26" letter-spacing="4" fill="#ffffff">ITS2PAWAN AI BUILDER</text>
+  <text x="80" y="268" font-family="Inter, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="68" font-weight="700" fill="#ffffff"><tspan x="80" dy="0">Describe It. Build It.</tspan><tspan x="80" dy="80">Ship It.</tspan></text>
+  <text x="80" y="404" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="30" fill="#a3a3a3">Websites, Discord bots, plugins — one prompt.</text>
+  <text x="80" y="580" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="24" fill="#737373">its2pawan.us.ci/ai-builder</text>
+  <circle cx="1080" cy="545" r="34" fill="none" stroke="#ffffff" stroke-width="3"/>
+  <text x="1080" y="558" text-anchor="middle" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="30" font-weight="700" fill="#ffffff">IP</text>
+</svg>
