@@ -1,8 +1,8 @@
-# Its2Pawan AI Builder
+# Minecraft Plugin + Discord Bot Dev Auto Agent
 
 > Describe it. Build it. Ship it.
 
-**Its2Pawan AI Builder** turns a plain-language prompt into a real project —
+**Minecraft Plugin + Discord Bot Dev Auto Agent** (by [Its2Pawan](https://github.com/Its2Pawan)) turns a plain-language prompt into a real project —
 Paper plugins, Discord bots, websites, APIs and tools — with checkpoints,
 rollback, a per-project sandbox and a credits system. It is a small,
 dependency-free PHP application: **PHP 8.1+, PDO SQLite, no Composer, no
@@ -33,8 +33,17 @@ and it runs.
   minor units (paise) so money never touches floats. Gateway credentials are
   configured for **Razorpay, Stripe, Adyen and FamGateway** — see
   [Payments](#payments).
+- **Custom AI Docs** — upload, paste or import-by-URL your own reference
+  docs (API notes, command lists, config examples); the builder retrieves
+  the relevant chunks and feeds them into generation. See
+  [Custom AI Docs](#custom-ai-docs).
 - **Admin panel** — dashboard, users, credit grants, projects, contact
   messages, plans and payments.
+- **Site Settings + Env Manager** — rename the site, set the announcement
+  bar, free builds/day, registration, maintenance and testing mode from
+  `/admin/settings`, and edit/test `.env` (SMTP, AI, gateways, DB, storage)
+  from `/admin/env` without touching files by hand. See
+  [Site Settings, Env Manager & Testing Mode](#site-settings-env-manager--testing-mode).
 - **Docs & legal pages** — Markdown documentation at `/docs/{slug}` rendered
   by a built-in safe Markdown parser (escape-first, only
   `http`/`https`/`mailto` links), plus terms, privacy, refund, cookies and
@@ -51,8 +60,8 @@ and it runs.
 Requirements: PHP 8.1 or newer with the `pdo_sqlite` extension.
 
 ```bash
-git clone https://github.com/Its2Pawan/its2pawan-ai-builder-php.git
-cd its2pawan-ai-builder-php
+git clone <your-fork-url>   # your fork of github.com/Its2Pawan
+cd <your-fork>
 cp .env.example .env        # then edit .env (set ADMIN_EMAIL at minimum)
 php -S localhost:8000 -t public public/index.php
 ```
@@ -73,9 +82,9 @@ project root, so `.env`, `src/` and `storage/` stay off the web.
 ```apache
 <VirtualHost *:80>
     ServerName builder.example.com
-    DocumentRoot /var/www/its2pawan-ai-builder-php/public
+    DocumentRoot /var/www/<your-fork>/public
 
-    <Directory /var/www/its2pawan-ai-builder-php/public>
+    <Directory /var/www/<your-fork>/public>
         AllowOverride All
         Require all granted
     </Directory>
@@ -114,7 +123,10 @@ Real environment variables win over `.env` values.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `APP_NAME` | `Its2Pawan AI Builder` | Site name used in titles and SEO |
+| `APP_NAME` / `SITE_NAME` | `Minecraft Plugin + Discord Bot Dev Auto Agent` | Install-time default site name for titles/SEO (admins override it in `/admin/settings`) |
+| `TEST_MODE` | `0` | Fallback default for testing mode (verbose admin build logs, admin daily-limit bypass); toggle day-to-day in `/admin/settings` |
+| `MAINTENANCE_MODE` | `0` | Fallback default for maintenance mode (503 for non-admins); toggle day-to-day in `/admin/settings` |
+| `REGISTRATION_ENABLED` | `1` | Fallback default: `0` closes public registration (admin invite only) |
 | `APP_ENV` | `local` | `local` or `production` |
 | `APP_DEBUG` | `true` (example) | Detailed error pages; **always `false` in production** |
 | `APP_URL` | `http://localhost:8000` | Public base URL, no trailing slash (canonical links, sitemap, reset links) |
@@ -136,6 +148,62 @@ Real environment variables win over `.env` values.
 
 Never commit your real `.env` — it is already in `.gitignore`.
 
+## Site Settings, Env Manager & Testing Mode
+
+Admins control the live site from the panel — no file edits or redeploys:
+
+### Site Settings (`/admin/settings`)
+
+Stored in the database (`settings` table) and cached per request
+(`POST /admin/settings/cache-clear` drops the cache):
+
+- **Site name** — default `Minecraft Plugin + Discord Bot Dev Auto Agent`.
+  It feeds page titles, `og:site_name` and JSON-LD schema everywhere;
+  renaming here renames the whole site. `SITE_NAME`/`APP_NAME` in `.env`
+  are only the install-time default.
+- **Announcement bar / support email** — shown to visitors; the
+  announcement and support address also appear on the maintenance page.
+- **Free builds per day** — the free-plan daily successful-build limit
+  (default `1`; `FREE_DAILY_BUILDS` in `.env` is the fallback).
+- **Registration on/off** — off means `GET`/`POST /register` are blocked
+  with an "admin invite only" message. Login is unaffected.
+- **Maintenance mode** — non-admins get a `503` page with the site name,
+  announcement and support contact. `/login`, `/admin*`, `/install` and
+  `/api/health` stay reachable, and admins browse normally so they can
+  switch it back off.
+- **Testing mode** — see below.
+
+### Env Manager (`/admin/env`)
+
+Edit `.env` values from the panel (secrets stay masked) and run live
+connection tests before relying on them:
+
+```text
+POST /admin/env/test/smtp      POST /admin/env/test/db
+POST /admin/env/test/ai        POST /admin/env/test/storage
+POST /admin/env/test/gateways  POST /admin/env/test/all
+```
+
+Gateway sandbox/test switches live here and in Site Settings — the build
+agent itself never decides sandbox behaviour. `TEST_MODE=0` and
+`MAINTENANCE_MODE=0` in `.env.example` are fallback defaults only; once
+Site Settings exist, the panel toggles win.
+
+### Testing Mode
+
+Turn it on in `/admin/settings` (or `TEST_MODE=1` as an env fallback)
+when you are debugging a deployment:
+
+- Admin accounts bypass the daily build limit (`can_build()` reports
+  `TEST MODE: admin account — daily build limit bypassed…`). Regular
+  users keep their normal limit.
+- Build logs go verbose: a `TEST MODE` line plus mode, provider/model/host
+  (never the API key), custom-docs titles/keywords/context size, the
+  generated file list per attempt, and a validation summary with every
+  failure line.
+- Turn it off for production: verbose logs name your provider/model and
+  admins should not have an unlimited build quota by accident.
+
 ## Payments
 
 Credits are bought at `/buy-credits`; every checkout attempt is a row in the
@@ -155,10 +223,98 @@ to `/payments/return`. Admins review and adjust payments at
 `/admin/payments`. Only configure the gateways you actually use — empty keys
 simply leave that gateway disabled.
 
+## Custom AI Docs
+
+Custom AI Docs let you teach the builder your own references — a plugin
+API, your server's command list, a config format, house style rules — so
+generated projects follow **your** documentation instead of the model's
+guesses. Manage them at `/ai-docs`; the user guide is
+[`content/docs/custom-ai-docs.md`](content/docs/custom-ai-docs.md)
+(served at `/docs/custom-ai-docs`).
+
+### Adding a doc
+
+Three ways in, all ending in the same stored, chunked document:
+
+- **Upload a file** — multipart upload, **max 2 MB** per file.
+- **Paste text** — title + raw content straight from the form.
+- **Import from URL** — the server fetches a public `http`/`https` page
+  and stores its text (same 2 MB cap on the fetched body).
+
+Accepted types are text-based only: `.txt`, `.md`, `.markdown`, `.json`,
+`.csv`, `.yml`, `.yaml`, `.xml`, `.html`, `.log` and common source/config
+extensions. Binaries and executables (`.exe`, `.dll`, `.zip`, images, …)
+are rejected by extension **and** content sniffing, whatever the file is
+renamed to. File names are sanitised — path traversal (`../`, absolute
+paths, null bytes) never reaches storage.
+
+### Quotas
+
+Per-account document limits follow the plan:
+
+| Plan | Custom docs |
+| --- | --- |
+| Free | 5 |
+| Pro | 50 |
+| Studio | 200 |
+
+Creating a doc past the quota is refused with a clear message; deleting a
+doc frees a slot immediately. Admin **global** docs (below) never count
+against a user's quota.
+
+### Scopes
+
+Every doc has one scope, which decides when it is retrieved:
+
+- **Account** (default) — used in all of *your* builds.
+- **Project** — attached to one project, used only for that project's
+  generations and iterations.
+- **Global** — admin-only, published at `/admin/ai-docs` and available to
+  every user's builds (site-wide API references, platform rules, …).
+  Regular users can neither create nor edit global docs.
+
+### Retrieval
+
+At generation time the builder splits docs into chunks, scores them
+against the prompt (keyword/term matching over title + content), and
+injects only the top matching chunks into the model context — whole docs
+are never dumped into the prompt. Project-scoped docs outrank
+account-scoped ones, which outrank global ones. The build log records
+which docs contributed, as `Custom doc source: {title}`, so you can see
+exactly what the model was shown. Docs with no relevant chunk are simply
+not used for that build.
+
+### Security
+
+- Docs are private to their owner (plus admin globals); every read,
+  update and delete is ownership-checked, and all POSTs are CSRF-checked
+  like the rest of the app.
+- URL import is SSRF-guarded: only `http`/`https`, DNS is resolved and
+  private/loopback/link-local addresses (e.g. `127.0.0.1`, `localhost`,
+  `10.*`, `192.168.*`, cloud metadata IPs) are refused, redirects are
+  re-validated hop by hop, and the response is size- and time-capped.
+- Uploads are validated by extension allowlist + content sniffing and
+  stored outside `public/`; doc content is treated as untrusted text —
+  escaped on display, and framed as reference material (not instructions)
+  when injected into a prompt.
+- Deleting a doc removes its chunks too; deleting a user or project
+  cascades to their docs.
+
+### Routes
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/ai-docs` | List your docs, quota usage, add-doc forms |
+| POST | `/ai-docs` | Create a doc (upload, paste or URL import) |
+| POST | `/ai-docs/{id}/delete` | Delete one of your docs |
+| GET | `/admin/ai-docs` | List/manage global docs (admin only) |
+| POST | `/admin/ai-docs` | Create a global doc (admin only) |
+| POST | `/admin/ai-docs/{id}/delete` | Delete a global doc (admin only) |
+
 ## Project structure
 
 ```text
-its2pawan-ai-builder-php/
+<your-fork>/
 ├── public/
 │   ├── index.php          # front controller: bootstrap + router dispatch
 │   └── assets/            # CSS / JS served directly
@@ -228,7 +384,15 @@ its2pawan-ai-builder-php/
 | GET / POST | `/buy-credits` | `page_buy_credits` / `buy_credits_submit` |
 | GET | `/payments/return` | `payment_return` |
 | POST | `/webhooks/{gateway}` | `webhook_{gateway}` |
+| GET / POST | `/ai-docs` | `ai_docs_index` / `ai_docs_store` |
+| POST | `/ai-docs/{id}/delete` | `ai_docs_destroy` |
+| GET / POST | `/admin/ai-docs` | `admin_ai_docs` / `admin_ai_docs_store` |
+| POST | `/admin/ai-docs/{id}/delete` | `admin_ai_docs_destroy` |
 | GET | `/admin`, `/admin/users`, `/admin/projects`, `/admin/messages`, `/admin/plans`, `/admin/payments` | `admin_dashboard`, `admin_users`, `admin_projects`, `admin_messages`, `admin_plans`, `admin_payments` |
+| GET / POST | `/admin/settings` | `admin_site_settings`, `admin_site_settings_save` |
+| POST | `/admin/settings/cache-clear` | `admin_settings_cache_clear` |
+| GET / POST | `/admin/env` | `admin_env`, `admin_env_save` |
+| POST | `/admin/env/test/{smtp\|ai\|gateways\|db\|storage\|all}` | `admin_env_test` |
 | POST | `/admin/credits`, `/admin/plans`, `/admin/payments` | `admin_credits`, `admin_plans_save`, `admin_payments_save` |
 | GET | `/sitemap.xml`, `/robots.txt` | `sitemap_xml`, `robots_txt` |
 
